@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#101218"><title>CalcDeck</title>
+<style>
+*{box-sizing:border-box}body{--bg:#101218;--panel:#181c26;--key:#232938;--soft:#202d3a;--text:#f4f7ff;--muted:#aab5ca;--line:#30394b;--accent:#a7f3d0;--ink:#122923;margin:0;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif;color-scheme:dark}body.light{--bg:#eaf0f6;--panel:#fff;--key:#eef2f8;--soft:#e1edf4;--text:#162134;--muted:#50617b;--line:#ccd8e6;--accent:#9ae7c4;color-scheme:light}main{max-width:1060px;margin:auto;padding:32px 20px 50px}header,.row,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px}.brand{display:flex;gap:12px;align-items:center}.logo{background:var(--accent);color:var(--ink);border-radius:12px;padding:10px 13px;font-weight:900}h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:-.04em}h2{font-size:18px}.muted,small,label{color:var(--muted)}small{font-size:13px}nav{display:flex;gap:5px;margin:25px 0 15px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:14px;width:fit-content;max-width:100%}button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--key);padding:10px 12px;min-width:0}button{cursor:pointer;touch-action:manipulation}button:hover{filter:brightness(1.16)}:focus-visible{outline:2px solid #36a883;outline-offset:2px}nav button,.quiet{background:transparent;border-color:transparent;color:var(--muted);font-size:14px}nav button.active,.equals{background:var(--accent);color:var(--ink);border-color:transparent;font-weight:750}.layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:16px;align-items:start}.card{padding:18px;border:1px solid var(--line);background:var(--panel);border-radius:20px}.screen{background:var(--bg);border:1px solid var(--line);border-radius:15px;padding:14px;margin:12px 0;text-align:right}.screen input{width:100%;text-align:right;background:transparent;border:0;padding:8px 0;font:clamp(20px,4vw,32px) ui-monospace,monospace}.result{display:block;min-height:30px;color:var(--muted);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.keys.science{grid-template-columns:repeat(5,minmax(0,1fr));margin-bottom:8px}.keys button{padding:8px 3px;min-height:48px;font-weight:650}.keys .op,.science button{background:var(--soft)}.actions{justify-content:flex-end;flex-wrap:wrap}.actions button{font-size:14px;padding:6px 9px}.history{display:grid;gap:7px;margin-top:12px}.history button{text-align:right;overflow-wrap:anywhere}.history strong{display:block}.fields{display:grid;gap:12px;margin:15px 0}.fields label{display:grid;gap:6px;font-size:14px}.fields input,.fields select{width:100%;font-size:16px}.summary{line-height:1.65;white-space:pre-line}.empty{padding:12px 1px}.mode{font-size:14px;color:var(--muted)}[hidden]{display:none!important}@media(max-width:690px){main{padding:18px 12px 30px}.layout{grid-template-columns:1fr}.card{padding:12px}nav{width:100%}nav button{flex:1;padding:9px 4px}.keys button{min-height:45px}.brand small{display:none}}
+</style></head><body><main>
+<header><div class="brand"><span class="logo" aria-hidden="true">÷</span><div><h1>CalcDeck</h1><small>Calculator, finance &amp; conversions</small></div></div><button id="theme" class="quiet" type="button">Light mode</button></header>
+<nav aria-label="Calculator mode"><button class="active" data-mode="basic">Standard</button><button data-mode="scientific">Scientific</button><button data-mode="finance">Finance</button><button data-mode="convert">Convert</button></nav>
+<div class="layout"><section class="card"><div class="row"><h2 id="title">Standard calculator</h2><button id="angle" class="quiet" hidden>DEG</button></div>
+<div id="calculator"><div class="screen"><small id="memory" class="mode"></small><input id="expression" aria-label="Expression" placeholder="0" autocomplete="off" spellcheck="false" maxlength="240" inputmode="none"><output id="result" class="result" aria-live="polite"></output></div>
+<div class="actions" id="memory-keys"><button data-action="MC">MC</button><button data-action="MR">MR</button><button data-action="M+">M+</button><button data-action="M−">M−</button><button data-action="copy">Copy</button></div>
+<div class="keys science" id="scientific" hidden></div><div class="keys" id="keypad"></div></div>
+<div id="tools" hidden><div id="fields" class="fields"></div><div id="tool-result" class="screen summary" aria-live="polite"></div></div></section>
+<aside class="card"><div class="row"><h2>History</h2><button id="clear-history" class="quiet">Clear</button></div><div id="history" class="history"></div></aside></div></main>
+<script>
+const byId = id => document.getElementById(id);
+const expression = byId('expression');
+const result = byId('result');
+const read = (key, fallback) => {
+  try { return JSON.parse(localStorage.getItem('calcdeck-' + key)) ?? fallback; }
+  catch { return fallback; }
+};
+const save = (key, value) => {
+  try { localStorage.setItem('calcdeck-' + key, JSON.stringify(value)); } catch {}
+};
+let history = read('history', []);
+let last = read('answer', 0);
+let memory = read('memory', null);
+let degrees = read('degrees', true);
+let mode = 'basic';
+let evaluated = false;
+const format = value => String(Number(value.toPrecision(13)));
+
+function calculate(source, angleInDegrees = degrees, previousAnswer = last) {
+  const input = source.toLowerCase().replaceAll('×','*').replaceAll('÷','/').replaceAll('−','-').replaceAll('π','pi').replace(/\s/g,'');
+  const tokens = input.match(/(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[a-z]+|[+*/^()%!-]/g) || [];
+  if (!tokens.length || tokens.join('') !== input || input.length > 240) throw Error('Check the expression');
+  let index = 0;
+  const take = token => tokens[index] === token && ++index;
+  const radians = angle => angleInDegrees ? (angle % 360) * Math.PI / 180 : angle;
+  const fromRadians = angle => angleInDegrees ? angle * 180 / Math.PI : angle;
+  const functions = {
+    sin: x => Math.sin(radians(x)), cos: x => Math.cos(radians(x)),
+    tan: x => { const a = radians(x); return Math.abs(Math.cos(a)) < 1e-15 ? NaN : Math.tan(a); },
+    asin: x => fromRadians(Math.asin(x)), acos: x => fromRadians(Math.acos(x)),
+    atan: x => fromRadians(Math.atan(x)), sqrt: Math.sqrt, log: Math.log10,
+    ln: Math.log, abs: Math.abs, exp: Math.exp
+  };
+  function sum() {
+    let value = product();
+    while (['+','-'].includes(tokens[index])) {
+      const operator = tokens[index++];
+      const term = product();
+      value += operator === '+' ? term : -term;
+    }
+    return value;
+  }
+  function product() {
+    let value = signed();
+    while (tokens[index] === '*' || tokens[index] === '/') {
+      const operator = tokens[index++];
+      const factor = signed();
+      value = operator === '*' ? value * factor : value / factor;
+    }
+    return value;
+  }
+  function signed() {
+    if (take('-')) return -signed();
+    if (take('+')) return signed();
+    const base = postfix();
+    return take('^') ? base ** signed() : base;
+  }
+  function postfix() {
+    let value = atom();
+    while (tokens[index] === '%' || tokens[index] === '!') {
+      if (take('%')) { value /= 100; continue; }
+      index++;
+      if (!Number.isInteger(value) || value < 0 || value > 170) throw Error('Factorial needs a whole number from 0 to 170');
+      let factorial = 1;
+      for (let i = 2; i <= value; i++) factorial *= i;
+      value = factorial;
+    }
+    return value;
+  }
+  function parentheses() {
+    const value = sum();
+    if (!take(')')) throw Error('Close the parenthesis');
+    return value;
+  }
+  function atom() {
+    const token = tokens[index++];
+    if (token === '(') return parentheses();
+    if (token === 'pi') return Math.PI;
+    if (token === 'e') return Math.E;
+    if (token === 'ans') return previousAnswer;
+    if (Object.hasOwn(functions, token) && take('(')) return functions[token](parentheses());
+    if (token && /^[.\d]/.test(token)) return Number(token);
+    throw Error('Check the expression');
+  }
+  const value = sum();
+  if (index !== tokens.length) throw Error('Use × between factors');
+  if (!Number.isFinite(value)) throw Error('Undefined or outside the supported range');
+  return value;
+}
+
+const keys = [
+ ['AC','clear'],['(', '('],[')', ')'],['⌫','delete'],
+ ['7','7'],['8','8'],['9','9'],['÷','÷'],
+ ['4','4'],['5','5'],['6','6'],['×','×'],
+ ['1','1'],['2','2'],['3','3'],['−','−'],
+ ['0','0'],['.','.'],['%','%'],['+','+'],
+ ['±','sign'],['Ans','Ans'],['=','equals']
+];
+const scientific = [
+ ['sin','sin('],['cos','cos('],['tan','tan('],['√','sqrt('],['xʸ','^'],
+ ['sin⁻¹','asin('],['cos⁻¹','acos('],['tan⁻¹','atan('],['log','log('],['ln','ln('],
+ ['π','π'],['e','e'],['x!','!'],['|x|','abs('],['eˣ','exp(']
+];
+function buildKeys(id, entries) {
+  for (const [label, value] of entries) {
+    const button = document.createElement('button');
+    button.textContent = label;
+    if (['+','−','×','÷','clear','delete'].includes(value)) button.className = 'op';
+    if (value === 'equals') { button.className = 'equals'; button.style.gridColumn = 'span 2'; }
+    if (value === 'delete') button.setAttribute('aria-label','Backspace');
+    if (value === 'clear') button.setAttribute('aria-label','Clear expression');
+    button.onclick = () => action(value);
+    byId(id).append(button);
+  }
+}
+function preview() {
+  evaluated = false;
+  result.textContent = '';
+  if (expression.value) {
+    try { result.textContent = '= ' + format(calculate(expression.value)); } catch {}
+  }
+}
+function insert(value) {
+  if (evaluated && !/^[+−×÷*/^%!-]$/.test(value)) expression.value = '';
+  const start = expression.selectionStart;
+  const end = expression.selectionEnd;
+  if (expression.value.length - (end - start) + value.length > 240) return;
+  expression.setRangeText(value, start, end, 'end');
+  expression.focus();
+  preview();
+}
+function currentValue() { return calculate(expression.value || '0'); }
+function updateMemory() { byId('memory').textContent = memory === null ? '' : 'M = ' + format(memory); }
+function action(value) {
+  try {
+    if (value === 'clear') { expression.value = ''; preview(); }
+    else if (value === 'delete') {
+      const start = expression.selectionStart;
+      const end = expression.selectionEnd;
+      expression.setRangeText('', start === end ? Math.max(0,start - 1) : start, end, 'end');
+      preview();
+    } else if (value === 'sign') {
+      if (!expression.value) { insert('−'); return; }
+      expression.value = expression.value.startsWith('−(') && expression.value.endsWith(')')
+        ? expression.value.slice(2,-1) : '−(' + expression.value + ')';
+      preview();
+    } else if (value === 'equals') {
+      if (!expression.value || evaluated) return;
+      const source = expression.value;
+      last = currentValue();
+      const answer = format(last);
+      history.unshift({source, answer, degrees});
+      history = history.slice(0, 50);
+      save('history', history);
+      save('answer', last);
+      renderHistory();
+      expression.value = answer;
+      result.textContent = source + ' = ' + answer;
+      evaluated = true;
+    } else if (value === 'copy') {
+      const answer = format(currentValue());
+      if (!navigator.clipboard) throw Error('Clipboard unavailable');
+      navigator.clipboard.writeText(answer).then(
+        () => { result.textContent = 'Copied ' + answer; },
+        () => { result.textContent = 'Clipboard unavailable'; }
+      );
+    } else if (value === 'MR') { if (memory !== null) insert('(' + format(memory) + ')'); }
+    else if (['MC','M+','M−'].includes(value)) {
+      const updated = value === 'MC' ? null : (memory ?? 0) + (value === 'M+' ? 1 : -1) * currentValue();
+      if (updated !== null && !Number.isFinite(updated)) throw Error('Memory value is outside the supported range');
+      memory = updated;
+      save('memory', memory);
+      updateMemory();
+    } else { insert(value); }
+  } catch (error) { result.textContent = error.message; }
+}
+function renderHistory() {
+  byId('history').replaceChildren();
+  if (!history.length) {
+    const message = document.createElement('p');
+    message.className = 'muted empty';
+    message.textContent = 'Your calculations will appear here.';
+    byId('history').append(message);
+  }
+  byId('clear-history').disabled = !history.length;
+  for (const item of history) {
+    const button = document.createElement('button');
+    const source = document.createElement('small');
+    source.textContent = item.source;
+    const answer = document.createElement('strong');
+    answer.textContent = '= ' + item.answer;
+    button.append(source, answer);
+    button.onclick = () => {
+      if (!['basic','scientific'].includes(mode)) changeMode('basic');
+      expression.value = item.answer;
+      preview();
+      evaluated = true;
+      expression.focus();
+    };
+    byId('history').append(button);
+  }
+}
+const units = {
+  Length: { 'Millimetre': .001, 'Centimetre': .01, 'Metre': 1, 'Kilometre': 1000, 'Inch': .0254, 'Foot': .3048, 'Mile': 1609.344 },
+  Mass: { 'Gram': .001, 'Kilogram': 1, 'Tonne': 1000, 'Ounce': .028349523125, 'Pound': .45359237 },
+  Temperature: { Celsius: 1, Fahrenheit: 1, Kelvin: 1 },
+  Area: { 'Square metre': 1, 'Square foot': .09290304, Acre: 4046.8564224, Hectare: 10000 },
+  Volume: { Millilitre: .001, Litre: 1, 'US gallon': 3.785411784, 'US cup': .2365882365 },
+  Time: { Second: 1, Minute: 60, Hour: 3600, Day: 86400, Week: 604800 },
+  Data: { Byte: 1, Kilobyte: 1000, Megabyte: 1e6, Gigabyte: 1e9, Kibibyte: 1024, Mebibyte: 1048576, Gibibyte: 1073741824 }
+};
+const currency = new Intl.NumberFormat('en-IN', {style:'currency', currency:'INR', maximumFractionDigits:2});
+const fields = byId('fields');
+const toolResult = byId('tool-result');
+function field(label, options, value, update) {
+  const wrapper = document.createElement('label');
+  wrapper.textContent = label;
+  const control = document.createElement(options ? 'select' : 'input');
+  if (options) {
+    for (const option of options) control.add(new Option(option));
+  } else {
+    control.type = 'number';
+    control.step = 'any';
+    control.inputMode = 'decimal';
+  }
+  control.value = value;
+  control.addEventListener(options ? 'change' : 'input', update);
+  wrapper.append(control);
+  fields.append(wrapper);
+  return control;
+}
+function finance() {
+  const types = ['Loan EMI','GST','Discount','Tip split','Compound growth'];
+  const type = field('Tool',types,types[0],setFields);
+  function setFields() {
+    fields.replaceChildren(type.parentElement);
+    const selected = type.value;
+    const amount = field(selected === 'Loan EMI' ? 'Loan amount (₹)' : 'Amount (₹)',null,selected === 'Loan EMI' ? 100000 : 1000,update);
+    const rate = field(['Loan EMI','Compound growth'].includes(selected) ? 'Annual interest (%)' : selected + ' (%)',null,selected === 'GST' ? 18 : 10,update);
+    if (selected === 'Tip split') rate.parentElement.firstChild.textContent = 'Tip (%)';
+    const extra = selected === 'GST' ? field('Calculation',['Add GST','Extract included GST'],'Add GST',update)
+      : selected === 'Discount' ? null : field(
+        selected === 'Loan EMI' ? 'Loan term (months)' : selected === 'Tip split' ? 'Number of people' : 'Years',
+        null, selected === 'Loan EMI' ? 12 : selected === 'Tip split' ? 2 : 5,update);
+    function update() {
+      const a = amount.valueAsNumber;
+      const r = rate.valueAsNumber / 100;
+      const n = extra?.valueAsNumber;
+      const whole = ['Loan EMI','Tip split'].includes(selected);
+      if (!Number.isFinite(a) || !Number.isFinite(r) || a < 0 || r < 0 ||
+        (whole && (!Number.isInteger(n) || n < 1)) ||
+        (selected === 'Compound growth' && (!Number.isFinite(n) || n < 0)) ||
+        (selected === 'Discount' && r > 1)) {
+        toolResult.textContent = 'Enter valid amounts, rates and terms.';
+        return;
+      }
+      let values;
+      if (selected === 'Loan EMI') {
+        const monthly = r / 12;
+        const emi = monthly === 0 ? a / n : a * monthly / -Math.expm1(-n * Math.log1p(monthly));
+        values = [['Monthly EMI',emi],['Total interest',Math.max(0,emi*n-a)],['Total repayment',emi*n]];
+      } else if (selected === 'GST') {
+        const base = extra.value === 'Add GST' ? a : a / (1+r);
+        const total = extra.value === 'Add GST' ? base*(1+r) : a;
+        values = [['Before GST',base],['GST amount',total-base],['Including GST',total]];
+      } else if (selected === 'Discount') {
+        values = [['You save',a*r],['Final price',a*(1-r)]];
+      } else if (selected === 'Tip split') {
+        values = [['Tip',a*r],['Total',a*(1+r)],['Each person',a*(1+r)/n]];
+      } else {
+        const total = a * (1+r)**n;
+        values = [['Interest earned',total-a],['Final balance',total]];
+      }
+      toolResult.textContent = values.every(([,value]) => Number.isFinite(value))
+        ? values.map(([label,value]) => label + '  ' + currency.format(value)).join('\n')
+        : 'Result is outside the supported range.';
+    }
+    update();
+  }
+  setFields();
+}
+function convert() {
+  const categories = Object.keys(units);
+  const category = field('Category',categories,categories[0],setFields);
+  function setFields() {
+    fields.replaceChildren(category.parentElement);
+    const table = units[category.value];
+    const options = Object.keys(table);
+    const amount = field('Value',null,1,update);
+    const from = field('From',options,options[0],update);
+    const to = field('To',options,options[1],update);
+    const swap = document.createElement('button');
+    swap.textContent = 'Swap units';
+    swap.onclick = () => { [from.value,to.value] = [to.value,from.value]; update(); };
+    fields.append(swap);
+    function update() {
+      const value = amount.valueAsNumber;
+      let converted = value * table[from.value] / table[to.value];
+      if (category.value === 'Temperature') {
+        const celsius = from.value === 'Kelvin' ? value - 273.15 : from.value === 'Fahrenheit' ? (value-32)*5/9 : value;
+        converted = to.value === 'Kelvin' ? celsius+273.15 : to.value === 'Fahrenheit' ? celsius*9/5+32 : celsius;
+      }
+      toolResult.textContent = Number.isFinite(converted) ? format(converted) + ' ' + to.value : 'Enter a valid value.';
+    }
+    update();
+  }
+  setFields();
+}
+function changeMode(next) {
+  mode = next;
+  const math = ['basic','scientific'].includes(mode);
+  byId('calculator').hidden = !math;
+  byId('tools').hidden = math;
+  byId('scientific').hidden = mode !== 'scientific';
+  byId('angle').hidden = mode !== 'scientific';
+  byId('title').textContent = {basic:'Standard calculator',scientific:'Scientific calculator',finance:'Finance tools',convert:'Unit converter'}[mode];
+  document.querySelectorAll('[data-mode]').forEach(button => {
+    button.classList.toggle('active',button.dataset.mode === mode);
+    button.setAttribute('aria-pressed',String(button.dataset.mode === mode));
+  });
+  fields.replaceChildren();
+  if (mode === 'finance') finance();
+  if (mode === 'convert') convert();
+}
+document.querySelectorAll('[data-mode]').forEach(button => button.onclick = () => changeMode(button.dataset.mode));
+document.querySelectorAll('[data-action]').forEach(button => button.onclick = () => action(button.dataset.action));
+byId('angle').textContent = degrees ? 'DEG' : 'RAD';
+byId('angle').onclick = () => {
+  degrees = !degrees;
+  byId('angle').textContent = degrees ? 'DEG' : 'RAD';
+  save('degrees',degrees);
+  preview();
+};
+byId('clear-history').onclick = () => { history=[]; save('history',history); renderHistory(); };
+const theme = byId('theme');
+function setTheme(light) {
+  document.body.classList.toggle('light',light);
+  theme.textContent = light ? 'Dark mode' : 'Light mode';
+  save('light',light);
+}
+theme.onclick = () => setTheme(!document.body.classList.contains('light'));
+setTheme(read('light',false));
+expression.oninput = preview;
+document.addEventListener('keydown', event => {
+  if (byId('calculator').hidden || event.ctrlKey || event.metaKey || event.altKey) return;
+  if ((event.key === 'Enter' && (event.target === expression || event.target === document.body)) || event.key === '=') {
+    event.preventDefault(); action('equals');
+  } else if (event.key === 'Escape') {
+    event.preventDefault(); action('clear');
+  } else if (event.target === expression && evaluated && /^[0-9.(a-z]$/i.test(event.key)) {
+    expression.value = '';
+    evaluated = false;
+  } else if (event.target !== expression && /^[0-9.+*/^%()!-]$/.test(event.key)) {
+    event.preventDefault(); insert(event.key);
+  }
+});
+buildKeys('keypad',keys);
+buildKeys('scientific',scientific);
+updateMemory();
+renderHistory();
+changeMode('basic');
+</script></body></html>
