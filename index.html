@@ -1,9 +1,10 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#101218"><title>CalcDeck</title>
+<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png"><link rel="icon" type="image/png" href="./icon-192.png">
 <style>
 *{box-sizing:border-box}body{--bg:#101218;--panel:#181c26;--key:#232938;--soft:#202d3a;--text:#f4f7ff;--muted:#aab5ca;--line:#30394b;--accent:#a7f3d0;--ink:#122923;margin:0;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif;color-scheme:dark}body.light{--bg:#eaf0f6;--panel:#fff;--key:#eef2f8;--soft:#e1edf4;--text:#162134;--muted:#50617b;--line:#ccd8e6;--accent:#9ae7c4;color-scheme:light}main{max-width:1060px;margin:auto;padding:32px 20px 50px}header,.row,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px}.brand{display:flex;gap:12px;align-items:center}.logo{background:var(--accent);color:var(--ink);border-radius:12px;padding:10px 13px;font-weight:900}h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:-.04em}h2{font-size:18px}.muted,small,label{color:var(--muted)}small{font-size:13px}nav{display:flex;gap:5px;margin:25px 0 15px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:14px;width:fit-content;max-width:100%}button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--key);padding:10px 12px;min-width:0}button{cursor:pointer;touch-action:manipulation}button:hover{filter:brightness(1.16)}:focus-visible{outline:2px solid #36a883;outline-offset:2px}nav button,.quiet{background:transparent;border-color:transparent;color:var(--muted);font-size:14px}nav button.active,.equals{background:var(--accent);color:var(--ink);border-color:transparent;font-weight:750}.layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:16px;align-items:start}.card{padding:18px;border:1px solid var(--line);background:var(--panel);border-radius:20px}.screen{background:var(--bg);border:1px solid var(--line);border-radius:15px;padding:14px;margin:12px 0;text-align:right}.screen input{width:100%;text-align:right;background:transparent;border:0;padding:8px 0;font:clamp(20px,4vw,32px) ui-monospace,monospace}.result{display:block;min-height:30px;color:var(--muted);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.keys.science{grid-template-columns:repeat(5,minmax(0,1fr));margin-bottom:8px}.keys button{padding:8px 3px;min-height:48px;font-weight:650}.keys .op,.science button{background:var(--soft)}.actions{justify-content:flex-end;flex-wrap:wrap}.actions button{font-size:14px;padding:6px 9px}.history{display:grid;gap:7px;margin-top:12px}.history button{text-align:right;overflow-wrap:anywhere}.history strong{display:block}.fields{display:grid;gap:12px;margin:15px 0}.fields label{display:grid;gap:6px;font-size:14px}.fields input,.fields select{width:100%;font-size:16px}.summary{line-height:1.65;white-space:pre-line}.empty{padding:12px 1px}.mode{font-size:14px;color:var(--muted)}[hidden]{display:none!important}@media(max-width:690px){main{padding:18px 12px 30px}.layout{grid-template-columns:1fr}.card{padding:12px}nav{width:100%}nav button{flex:1;padding:9px 4px}.keys button{min-height:45px}.brand small{display:none}}
 </style></head><body><main>
-<header><div class="brand"><span class="logo" aria-hidden="true">÷</span><div><h1>CalcDeck</h1><small>Calculator, finance &amp; conversions</small></div></div><button id="theme" class="quiet" type="button">Light mode</button></header>
+<header><div class="brand"><span class="logo" aria-hidden="true">÷</span><div><h1>CalcDeck</h1><small>Calculator, finance &amp; conversions</small></div></div><div class="actions"><button id="install" class="quiet" type="button" hidden>Install</button><button id="theme" class="quiet" type="button">Light mode</button></div></header>
 <nav aria-label="Calculator mode"><button class="active" data-mode="basic">Standard</button><button data-mode="scientific">Scientific</button><button data-mode="finance">Finance</button><button data-mode="convert">Convert</button></nav>
 <div class="layout"><section class="card"><div class="row"><h2 id="title">Standard calculator</h2><button id="angle" class="quiet" hidden>DEG</button></div>
 <div id="calculator"><div class="screen"><small id="memory" class="mode"></small><input id="expression" aria-label="Expression" placeholder="0" autocomplete="off" spellcheck="false" maxlength="240" inputmode="none"><output id="result" class="result" aria-live="polite"></output></div>
@@ -373,4 +374,32 @@ buildKeys('scientific',scientific);
 updateMemory();
 renderHistory();
 changeMode('basic');
+
+const installButton = byId('install');
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  installPrompt = event;
+  installButton.hidden = false;
+});
+installButton.onclick = async () => {
+  const prompt = installPrompt;
+  if (!prompt) return;
+  installPrompt = null;
+  installButton.hidden = true;
+  try {
+    await prompt.prompt();
+  } catch {
+    // The browser may withdraw its prompt. A new event will show the button again.
+  }
+};
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  installButton.hidden = true;
+});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(error => {
+    console.warn('CalcDeck could not enable offline use:', error);
+  });
+}
 </script></body></html>
